@@ -4,6 +4,7 @@ from functools import partial
 
 
 @torch.no_grad()
+# MODIFY BIT HERE
 def quantize_weight_per_channel_absmax(w, n_bits=8):
     # w: (out_features, in_features)
     scales = w.abs().max(dim=-1, keepdim=True)[0]
@@ -45,7 +46,7 @@ def quantize_activation_per_tensor_absmax(t, n_bits=8):
     return t
 
 
-class W8A8Linear(nn.Module):
+class W4A8Linear(nn.Module):
     def __init__(
         self,
         in_features,
@@ -79,6 +80,7 @@ class W8A8Linear(nn.Module):
 
         if act_quant == "per_token":
             self.act_quant_name = "per_token"
+            # MODIFY BIT HERE
             self.act_quant = partial(quantize_activation_per_token_absmax, n_bits=8)
         elif act_quant == "per_tensor":
             self.act_quant_name = "per_tensor"
@@ -94,7 +96,7 @@ class W8A8Linear(nn.Module):
             self.output_quant = lambda x: x
 
     def to(self, *args, **kwargs):
-        super(W8A8Linear, self).to(*args, **kwargs)
+        super(W4A8Linear, self).to(*args, **kwargs)
         self.weight = self.weight.to(*args, **kwargs)
         if self.bias is not None:
             self.bias = self.bias.to(*args, **kwargs)
@@ -112,7 +114,7 @@ class W8A8Linear(nn.Module):
         module, weight_quant="per_channel", act_quant="per_token", quantize_output=False
     ):
         assert isinstance(module, torch.nn.Linear)
-        new_module = W8A8Linear(
+        new_module = W4A8Linear(
             module.in_features,
             module.out_features,
             module.bias is not None,
@@ -121,8 +123,9 @@ class W8A8Linear(nn.Module):
         )
         if weight_quant == "per_channel":
             new_module.weight = quantize_weight_per_channel_absmax(
+                # MODIFY BIT HERE
                 module.weight, n_bits=8
-            )  # use 8-bit integer for weight
+            )  # use 4-bit integer for weight
         elif weight_quant == "per_tensor":
             new_module.weight = quantize_weight_per_tensor_absmax(
                 module.weight, n_bits=8
@@ -135,7 +138,7 @@ class W8A8Linear(nn.Module):
         return new_module
 
     def __repr__(self):
-        return f"W8A8Linear({self.in_features}, {self.out_features}, bias={self.bias is not None}, weight_quant={self.weight_quant_name}, act_quant={self.act_quant_name}, output_quant={self.output_quant_name})"
+        return f"W4A8Linear({self.in_features}, {self.out_features}, bias={self.bias is not None}, weight_quant={self.weight_quant_name}, act_quant={self.act_quant_name}, output_quant={self.output_quant_name})"
 
 
 def quantize_opt(
@@ -148,33 +151,33 @@ def quantize_opt(
 
     for name, m in model.model.named_modules():
         if isinstance(m, OPTDecoderLayer):
-            m.fc1 = W8A8Linear.from_float(
+            m.fc1 = W4A8Linear.from_float(
                 m.fc1, weight_quant=weight_quant, act_quant=act_quant
             )
-            m.fc2 = W8A8Linear.from_float(
+            m.fc2 = W4A8Linear.from_float(
                 m.fc2, weight_quant=weight_quant, act_quant=act_quant
             )
         elif isinstance(m, OPTAttention):
             # Her we simulate quantizing BMM inputs by quantizing the output of q_proj, k_proj, v_proj
-            m.q_proj = W8A8Linear.from_float(
+            m.q_proj = W4A8Linear.from_float(
                 m.q_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.k_proj = W8A8Linear.from_float(
+            m.k_proj = W4A8Linear.from_float(
                 m.k_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.v_proj = W8A8Linear.from_float(
+            m.v_proj = W4A8Linear.from_float(
                 m.v_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.out_proj = W8A8Linear.from_float(
+            m.out_proj = W4A8Linear.from_float(
                 m.out_proj, weight_quant=weight_quant, act_quant=act_quant
             )
     return model
@@ -195,36 +198,36 @@ def quantize_llama_like(
 
     for name, m in model.model.named_modules():
         if isinstance(m, (LlamaMLP, MistralMLP)):
-            m.gate_proj = W8A8Linear.from_float(
+            m.gate_proj = W4A8Linear.from_float(
                 m.gate_proj, weight_quant=weight_quant, act_quant=act_quant
             )
-            m.up_proj = W8A8Linear.from_float(
+            m.up_proj = W4A8Linear.from_float(
                 m.up_proj, weight_quant=weight_quant, act_quant=act_quant
             )
-            m.down_proj = W8A8Linear.from_float(
+            m.down_proj = W4A8Linear.from_float(
                 m.down_proj, weight_quant=weight_quant, act_quant=act_quant
             )
         elif isinstance(m, (LlamaAttention, MistralAttention)):
             # Her we simulate quantizing BMM inputs by quantizing the output of q_proj, k_proj, v_proj
-            m.q_proj = W8A8Linear.from_float(
+            m.q_proj = W4A8Linear.from_float(
                 m.q_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.k_proj = W8A8Linear.from_float(
+            m.k_proj = W4A8Linear.from_float(
                 m.k_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.v_proj = W8A8Linear.from_float(
+            m.v_proj = W4A8Linear.from_float(
                 m.v_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.o_proj = W8A8Linear.from_float(
+            m.o_proj = W4A8Linear.from_float(
                 m.o_proj, weight_quant=weight_quant, act_quant=act_quant
             )
     return model
@@ -241,40 +244,40 @@ def quantize_mixtral(
 
     for name, m in model.model.named_modules():
         if isinstance(m, MixtralBLockSparseTop2MLP):
-            m.w1 = W8A8Linear.from_float(
+            m.w1 = W4A8Linear.from_float(
                 m.w1, weight_quant=weight_quant, act_quant=act_quant
             )
-            m.w2 = W8A8Linear.from_float(
+            m.w2 = W4A8Linear.from_float(
                 m.w2, weight_quant=weight_quant, act_quant=act_quant
             )
-            m.w3 = W8A8Linear.from_float(
+            m.w3 = W4A8Linear.from_float(
                 m.w3, weight_quant=weight_quant, act_quant=act_quant
             )
         elif isinstance(m, MixtralAttention):
             # Her we simulate quantizing BMM inputs by quantizing the output of q_proj, k_proj, v_proj
-            m.q_proj = W8A8Linear.from_float(
+            m.q_proj = W4A8Linear.from_float(
                 m.q_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.k_proj = W8A8Linear.from_float(
+            m.k_proj = W4A8Linear.from_float(
                 m.k_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.v_proj = W8A8Linear.from_float(
+            m.v_proj = W4A8Linear.from_float(
                 m.v_proj,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.o_proj = W8A8Linear.from_float(
+            m.o_proj = W4A8Linear.from_float(
                 m.o_proj, weight_quant=weight_quant, act_quant=act_quant
             )
         elif isinstance(m, MixtralSparseMoeBlock):
-            m.gate = W8A8Linear.from_float(
+            m.gate = W4A8Linear.from_float(
                 m.gate, weight_quant=weight_quant, act_quant=act_quant
             )
     return model
@@ -290,21 +293,21 @@ def quantize_falcon(
 
     for name, m in model.named_modules():
         if isinstance(m, FalconMLP):
-            m.dense_h_to_4h = W8A8Linear.from_float(
+            m.dense_h_to_4h = W4A8Linear.from_float(
                 m.dense_h_to_4h, weight_quant=weight_quant, act_quant=act_quant
             )
-            m.dense_4h_to_h = W8A8Linear.from_float(
+            m.dense_4h_to_h = W4A8Linear.from_float(
                 m.dense_4h_to_h, weight_quant=weight_quant, act_quant=act_quant
             )
         elif isinstance(m, FalconAttention):
             # Her we simulate quantizing BMM inputs by quantizing the output of q_proj, k_proj, v_proj
-            m.query_key_value = W8A8Linear.from_float(
+            m.query_key_value = W4A8Linear.from_float(
                 m.query_key_value,
                 weight_quant=weight_quant,
                 act_quant=act_quant,
                 quantize_output=quantize_bmm_input,
             )
-            m.dense = W8A8Linear.from_float(
+            m.dense = W4A8Linear.from_float(
                 m.dense, weight_quant=weight_quant, act_quant=act_quant
             )
     return model

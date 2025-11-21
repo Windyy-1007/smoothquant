@@ -80,6 +80,22 @@ if args.quantize:
         act_quant="per_token",
         quantize_bmm_input=True,
     )
+    
+    # Debug: Check if model is using W4A8Linear
+    from smoothquant.fake_quant import W4A8Linear
+    w4a8_count = 0
+    for name, module in model.named_modules():
+        if isinstance(module, W4A8Linear):
+            w4a8_count += 1
+    print(f"✓ Model has {w4a8_count} W4A8Linear layers")
+    
+    # Sample one layer to verify bit width
+    for name, module in model.named_modules():
+        if isinstance(module, W4A8Linear):
+            print(f"✓ Sample layer: {name}")
+            print(f"  - act_quant: {module.act_quant_name}")
+            print(f"  - weight_quant: {module.weight_quant_name}")
+            break
 
 ppl = evaluator.evaluate(model)
 print(f"Perplexity: {ppl}")
